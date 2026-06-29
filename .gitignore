@@ -1,0 +1,4 @@
+.env*
+__pycache__/
+urlshortenv/
+REVERSE_ENGINEERING.md
