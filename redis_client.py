@@ -1,5 +1,5 @@
 import redis
-from arman.config import settings
+from config import settings
 
 
 redis_client = redis.Redis(

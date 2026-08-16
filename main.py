@@ -2,31 +2,55 @@ from fastapi import FastAPI, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 import string
-from arman.db import get_db
-from arman.models import Short, URLRequest
+from contextlib import asynccontextmanager
+from db import get_db, init_db
+from models import Short, URLRequest
 from snowflake import SnowflakeGenerator
-from arman.utils import encode_base62
-from fastapi.responses import RedirectResponse
-from arman.redis_client import redis_client
+from utils import encode_base62
+from fastapi.responses import Response
+from redis_client import redis_client
 import asyncio
 import uuid
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi.middleware import SlowAPIMiddleware
 
-limiter = Limiter(key_func=get_remote_address)
-app = FastAPI()
+limiter = Limiter(
+    key_func=get_remote_address,
+    storage_uri="redis://localhost:6379/0",
+    strategy="fixed-window",
+)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    print("init DB")
+    yield
+
+app = FastAPI(lifespan=lifespan)
+
+app.state.limiter = limiter
+app.add_middleware(SlowAPIMiddleware)
+snowflake_gen = SnowflakeGenerator(1)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # 🔥 allow ALL origins
+    allow_origins=["*"],  # allow all origins
     allow_credentials=True,
     allow_methods=["*"],  # allow all HTTP methods
     allow_headers=["*"],  # allow all headers
 )
-app.state.limiter = limiter
-snowflake_gen = SnowflakeGenerator(1)
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+def rate_limit_handler(request: Request, exc: Exception) -> Response:
+    if isinstance(exc, RateLimitExceeded):
+        return _rate_limit_exceeded_handler(request, exc)
+    raise exc
+
+app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
+
 
 
 @app.get("/{code}")
@@ -136,3 +160,4 @@ async def create_short(request: Request, url_req: URLRequest, db: AsyncSession =
         "code": code,
         "url": url_req.url
     }
+    

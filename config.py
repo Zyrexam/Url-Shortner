@@ -16,8 +16,4 @@ class Settings(BaseSettings):
 
 
 env = os.getenv("ENV", "local")
-
-if env == "prod":
-    settings = Settings()
-else:
-    settings = Settings(_env_file=".env.local")
+settings = Settings(_env_file=".env.local")
