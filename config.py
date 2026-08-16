@@ -1,5 +1,4 @@
 from pydantic_settings import BaseSettings
-import os
 
 class Settings(BaseSettings):
     ENV: str
@@ -15,5 +14,4 @@ class Settings(BaseSettings):
         env_file = ".env.local"
 
 
-env = os.getenv("ENV", "local")
 settings = Settings(_env_file=".env.local")

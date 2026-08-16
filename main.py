@@ -1,13 +1,12 @@
 from fastapi import FastAPI, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-import string
 from contextlib import asynccontextmanager
 from db import get_db, init_db
 from models import Short, URLRequest
 from snowflake import SnowflakeGenerator
 from utils import encode_base62
-from fastapi.responses import Response
+from fastapi.responses import Response, JSONResponse
 from redis_client import redis_client
 import asyncio
 import uuid
@@ -16,10 +15,11 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.middleware import SlowAPIMiddleware
+from config import settings
 
 limiter = Limiter(
     key_func=get_remote_address,
-    storage_uri="redis://localhost:6379/0",
+    storage_uri=f"redis://{settings.REDIS_HOST}:{settings.REDIS_PORT}/0",
     strategy="fixed-window",
 )
 
@@ -39,7 +39,7 @@ snowflake_gen = SnowflakeGenerator(1)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # allow all origins
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],  # allow all HTTP methods
     allow_headers=["*"],  # allow all headers
 )
@@ -83,7 +83,7 @@ async def get_url(request: Request, code: str, db: AsyncSession = Depends(get_db
             short = result.scalar_one_or_none()
 
             if not short:
-                return {"error": "Not found"}
+                return JSONResponse(status_code=404, content={"error": "Not found"})
 
             redis_client.set(code, short.url, ex=3600)
 
@@ -115,7 +115,7 @@ async def get_url(request: Request, code: str, db: AsyncSession = Depends(get_db
         short = result.scalar_one_or_none()
 
         if not short:
-            return {"error": "Not found"}
+            return JSONResponse(status_code=404, content={"error": "Not found"})
 
         return {
             "message": "Fallback DB hit",
@@ -134,7 +134,7 @@ async def create_short(request: Request, url_req: URLRequest, db: AsyncSession =
     existing = result.scalar_one_or_none()
 
     if existing:
-        redis_client.set(existing.code, existing.url)
+        redis_client.set(existing.code, existing.url, ex=3600)
 
         return {
             "message": "URL already shortened",
@@ -153,7 +153,7 @@ async def create_short(request: Request, url_req: URLRequest, db: AsyncSession =
     db.add(new_short)
     await db.commit()
 
-    redis_client.set(code, url_req.url)
+    redis_client.set(code, url_req.url, ex=3600)
 
     return {
         "message": "Short URL created",
